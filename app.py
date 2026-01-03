@@ -11,670 +11,593 @@ st.set_page_config(
     layout="wide"
 )
 
+# Custom CSS to reduce vertical margins and adjust spacing
+st.markdown("""
+<style>
+    /* Reduce margins in containers */
+    [data-testid="stVerticalBlock"] > [style*="flex-direction: column;"] > [data-testid="stVerticalBlock"] {
+        gap: 0.5rem;
+    }
+    /* Reduce space between elements */
+    .element-container {
+        margin-bottom: 0.5rem;
+    }
+    /* Reduce container padding */
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        padding: 0.75rem !important;
+    }
+</style>
+""", unsafe_allow_html=True)
+
 # Title and introduction
 st.title("🧬 De-Extinction Expected Value Framework")
 st.markdown("""
-This tool calculates the expected value of developing the field of resurrection biology / de-extinction planning.
+This tool calculates the expected value of developing the field of resurrection biology / de-extinction planning across multiple extinction scenarios.
 
 **The Framework:**
-> Value = P(extinction) × P(archives survive) × P(capable restorer exists) × P(restorer chooses to restore) × P(restoration succeeds) × (value of restored humanity) × (marginal impact of field)
+> Value = P(extinction) × P(archives survive) × P(capable restorer exists) × P(restorer chooses to restore) × P(restoration succeeds) × (value of restored humanity)
 """)
 
-# Create tabs for different views
-tab1, tab2, tab3, tab4 = st.tabs(["📊 Calculator", "📈 Scenario Comparison", "🎯 Sensitivity Analysis", "ℹ️ About"])
+# Sidebar for value calculations
+with st.sidebar:
+    st.header("Value Parameters")
+    st.markdown("*These affect the bottom-line expected value calculation*")
 
-with tab1:
-    st.header("Expected Value Calculator")
+    restored_years = st.number_input(
+        "Years of restored civilization",
+        min_value=1000,
+        max_value=10000000,
+        value=100000,
+        step=10000,
+        key="sidebar_years"
+    )
+
+    restored_population = st.number_input(
+        "Average population (billions)",
+        min_value=0.1,
+        max_value=1000.0,
+        value=10.0,
+        step=0.5,
+        key="sidebar_pop"
+    )
+
+    value_per_life_year = st.number_input(
+        "Value per life-year ($)",
+        min_value=100,
+        max_value=1000000,
+        value=1000,
+        step=100,
+        key="sidebar_value"
+    )
+
+# Logarithmic slider helper function
+def log_slider(label, min_log, max_log, default_value, help_text, key=None):
+    default_log = np.log10(default_value * 100)
+    st.markdown(f"**{label}**")
+    slider_col, value_col = st.columns([8, 2])
+
+    with slider_col:
+        log_value = st.slider(
+            label,
+            min_value=min_log,
+            max_value=max_log,
+            value=default_log,
+            step=0.01,
+            help=help_text,
+            key=key,
+            label_visibility="collapsed"
+        )
+
+    current_pct = 10**log_value
+    pct_display = f"{current_pct:.2e}%" if current_pct < 0.01 else f"{current_pct:.2f}%"
+
+    with value_col:
+        st.write(f"<div style='margin-top: -10px;'><code>{pct_display}</code></div>", unsafe_allow_html=True)
+
+    return current_pct / 100
+
+# Helper function to create scenario-specific probability inputs
+def scenario_probability_inputs(scenario_name, key_prefix):
+    """Create the probability chain inputs for a specific scenario"""
+
+    # Default values vary by scenario
+    defaults = {
+        'ai': {'archives': 0.20, 'archives_field': 0.40, 'capable': 0.25, 'capable_field': 0.35,
+               'attempts': 0.25, 'attempts_field': 0.45, 'success': 0.30, 'success_field': 0.55},
+        'pandemic': {'archives': 0.65, 'archives_field': 0.80, 'capable': 0.35, 'capable_field': 0.45,
+                     'attempts': 0.40, 'attempts_field': 0.60, 'success': 0.40, 'success_field': 0.65},
+        'asteroid': {'archives': 0.45, 'archives_field': 0.65, 'capable': 0.30, 'capable_field': 0.40,
+                     'attempts': 0.35, 'attempts_field': 0.55, 'success': 0.35, 'success_field': 0.60},
+        'nuclear': {'archives': 0.50, 'archives_field': 0.70, 'capable': 0.30, 'capable_field': 0.40,
+                    'attempts': 0.35, 'attempts_field': 0.55, 'success': 0.35, 'success_field': 0.60},
+        'other': {'archives': 0.40, 'archives_field': 0.60, 'capable': 0.30, 'capable_field': 0.40,
+                  'attempts': 0.35, 'attempts_field': 0.56, 'success': 0.35, 'success_field': 0.63}
+    }
+
+    d = defaults.get(key_prefix, defaults['other'])
+
+    with st.container(border=True):
+        st.markdown("### Archive Survival/Quality")
+        p_archives = log_slider(
+            "BASE scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['archives'],
+            help_text=f"Baseline archive survival for {scenario_name}",
+            key=f"{key_prefix}_p_archives"
+        )
+        p_archives_field = log_slider(
+            "WITH FIELD scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['archives_field'],
+            help_text="With field development: Better preservation, redundancy, strategic placement",
+            key=f"{key_prefix}_p_archives_field"
+        )
+
+    with st.container(border=True):
+        st.markdown("### Capable Restoring Agent Exists")
+        p_capable = log_slider(
+            "BASE scenario",
+            min_log=-2.0, max_log=2.0,
+            default_value=d['capable'],
+            help_text=f"Baseline probability capable agent emerges after {scenario_name}",
+            key=f"{key_prefix}_p_capable"
+        )
+        p_capable_field = log_slider(
+            "WITH FIELD scenario",
+            min_log=-2.0, max_log=2.0,
+            default_value=d['capable_field'],
+            help_text="With field: Better documentation helps future agents understand restoration",
+            key=f"{key_prefix}_p_capable_field"
+        )
+
+    with st.container(border=True):
+        st.markdown("### Restoration Attempt Probability")
+        p_attempts = log_slider(
+            "BASE scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['attempts'],
+            help_text="Baseline: Will they choose to restore us?",
+            key=f"{key_prefix}_p_attempts"
+        )
+        p_attempts_field = log_slider(
+            "WITH FIELD scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['attempts_field'],
+            help_text="With field: Clearer intent signals, negotiation documentation",
+            key=f"{key_prefix}_p_attempts_field"
+        )
+
+    with st.container(border=True):
+        st.markdown("### Restoration Success Probability")
+        p_success = log_slider(
+            "BASE scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['success'],
+            help_text="Baseline: Can they actually succeed?",
+            key=f"{key_prefix}_p_success"
+        )
+        p_success_field = log_slider(
+            "WITH FIELD scenario",
+            min_log=-1.0, max_log=2.0,
+            default_value=d['success_field'],
+            help_text="With field: Documented protocols, validated procedures",
+            key=f"{key_prefix}_p_success_field"
+        )
+
+    return (p_archives, p_archives_field, p_capable, p_capable_field,
+            p_attempts, p_attempts_field, p_success, p_success_field)
+
+# Create tabs
+tab_overview, tab_ai, tab_pandemic, tab_asteroid, tab_nuclear, tab_other, tab_comparison, tab_about = st.tabs([
+    "📊 Overview",
+    "🤖 AI Risk",
+    "🦠 Pandemic",
+    "☄️ Asteroid/Comet",
+    "☢️ Nuclear War",
+    "🌍 Other Risks",
+    "📈 Comparison",
+    "ℹ️ About"
+])
+
+# Overview tab
+with tab_overview:
+    st.header("Extinction Scenario Overview")
+    st.markdown("Configure the relative probabilities of different extinction scenarios and see cumulative expected value.")
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        st.subheader("Scenario Probabilities (500 years)")
+        st.markdown("*Each scenario has its own detailed restoration probability tab.*")
+
+        p_ai = log_slider(
+            "AI/AGI Risk",
+            min_log=-3.0, max_log=2.0,
+            default_value=0.015,
+            help_text="Extinction from misaligned AI systems",
+            key="overview_p_ai"
+        )
+
+        p_pandemic = log_slider(
+            "Engineered Pandemic",
+            min_log=-3.0, max_log=2.0,
+            default_value=0.008,
+            help_text="Extinction from bioengineered pathogens",
+            key="overview_p_pandemic"
+        )
+
+        p_asteroid = log_slider(
+            "Asteroid/Comet Impact",
+            min_log=-4.0, max_log=1.0,
+            default_value=0.001,
+            help_text="Civilization-ending impact",
+            key="overview_p_asteroid"
+        )
+
+        p_nuclear = log_slider(
+            "Nuclear War",
+            min_log=-3.0, max_log=2.0,
+            default_value=0.004,
+            help_text="Extinction from nuclear winter/collapse",
+            key="overview_p_nuclear"
+        )
+
+        p_other = log_slider(
+            "Other Risks (combined)",
+            min_log=-3.0, max_log=2.0,
+            default_value=0.002,
+            help_text="Climate, supervolcano, unknown unknowns, etc.",
+            key="overview_p_other"
+        )
+
+        total_p_extinction = p_ai + p_pandemic + p_asteroid + p_nuclear + p_other
+
+        st.markdown("### Total Extinction Risk")
+        st.metric(
+            "P(extinction in 500 years)",
+            f"{total_p_extinction * 100:.3f}%",
+            help="Sum of all scenario probabilities"
+        )
+
+    with col2:
+        st.subheader("Relative Breakdown")
+
+        scenario_data = pd.DataFrame({
+            'Scenario': ['AI/AGI', 'Pandemic', 'Asteroid', 'Nuclear', 'Other'],
+            'Probability': [p_ai, p_pandemic, p_asteroid, p_nuclear, p_other]
+        })
+        scenario_data['Percentage'] = (scenario_data['Probability'] / total_p_extinction * 100) if total_p_extinction > 0 else 0
+
+        fig_pie = px.pie(
+            scenario_data,
+            values='Probability',
+            names='Scenario',
+            title='Contribution to Total Extinction Risk',
+            hole=0.3
+        )
+        st.plotly_chart(fig_pie, width='stretch')
+
+        st.markdown("### Scenario Breakdown Table")
+        display_df = scenario_data[['Scenario', 'Percentage']].copy()
+        display_df['Percentage'] = display_df['Percentage'].apply(lambda x: f"{x:.2f}%")
+        st.dataframe(display_df, hide_index=True, width='stretch')
+
+# AI Risk tab
+with tab_ai:
+    st.header("🤖 AI Extinction Risk")
+    st.markdown("*Configure restoration probabilities specific to AI-caused extinction. AI scenarios may destroy archives systematically.*")
 
     col1, col2 = st.columns([1, 1])
 
     with col1:
         st.subheader("Probability Chain")
+        st.markdown("*Sliders use logarithmic scale*")
 
-        st.markdown("### Base Probabilities")
-
-        p_extinction = st.slider(
-            "P(human biological extinction in next 500 years)",
-            min_value=0.0,
-            max_value=100.0,
-            value=3.0,
-            step=0.1,
-            format="%.1f%%",
-            help="Lower than headline x-risk because many catastrophes don't involve literal extinction"
-        ) / 100
-
-        p_archives = st.slider(
-            "P(archives survive | extinction)",
-            min_value=0.0,
-            max_value=100.0,
-            value=40.0,
-            step=1.0,
-            format="%.0f%%",
-            help="Depends on cause: pandemic/nuclear leaves archives, hostile ASI might destroy them"
-        ) / 100
-
-        p_capable = st.slider(
-            "P(capable restoring agent exists within degradation window)",
-            min_value=0.0,
-            max_value=100.0,
-            value=30.0,
-            step=1.0,
-            format="%.0f%%",
-            help="Over geological timescales something capable probably emerges, but window is narrow"
-        ) / 100
-
-        p_attempts = st.slider(
-            "P(agent attempts restoration | capable)",
-            min_value=0.0,
-            max_value=100.0,
-            value=35.0,
-            step=1.0,
-            format="%.0f%%",
-            help="Where negotiation and intent documentation matter most"
-        ) / 100
-
-        p_success = st.slider(
-            "P(restoration succeeds | serious attempt)",
-            min_value=0.0,
-            max_value=100.0,
-            value=35.0,
-            step=1.0,
-            format="%.0f%%",
-            help="Depends on whether technical chain is documented and archives comprehensive"
-        ) / 100
-
-        st.markdown("### Value Calculations")
-
-        restored_years = st.number_input(
-            "Years of restored civilization",
-            min_value=1000,
-            max_value=10000000,
-            value=100000,
-            step=10000,
-            help="Conservative: 100k years; Optimistic: 1M+ years"
-        )
-
-        restored_population = st.number_input(
-            "Average population (billions)",
-            min_value=0.1,
-            max_value=1000.0,
-            value=10.0,
-            step=0.5,
-            help="Future population size"
-        )
-
-        value_per_life_year = st.number_input(
-            "Value per life-year ($)",
-            min_value=100,
-            max_value=1000000,
-            value=1000,
-            step=100,
-            help="Standard longtermist VSL approximation"
-        )
-
-        marginal_impact = st.slider(
-            "Marginal impact of field on success probability",
-            min_value=0.0,
-            max_value=10.0,
-            value=1.0,
-            step=0.1,
-            format="%.1fx",
-            help="How much does developing the field improve the overall probability?"
-        )
+        (ai_p_archives, ai_p_archives_field, ai_p_capable, ai_p_capable_field,
+         ai_p_attempts, ai_p_attempts_field, ai_p_success, ai_p_success_field) = scenario_probability_inputs("AI extinction", "ai")
 
     with col2:
         st.subheader("Results")
 
-        # Calculate baseline (without field development)
-        baseline_prob = p_extinction * p_archives * p_capable * p_attempts * p_success
+        baseline_prob_ai = p_ai * ai_p_archives * ai_p_capable * ai_p_attempts * ai_p_success
+        improved_prob_ai = p_ai * ai_p_archives_field * ai_p_capable_field * ai_p_attempts_field * ai_p_success_field
 
-        # Calculate with field development (apply marginal impact to the factors the field affects most)
-        # Field primarily affects: archives survival, attempt rate, and success rate
-        improved_archives = min(1.0, p_archives * (1 + (marginal_impact - 1) * 0.5))
-        improved_attempts = min(1.0, p_attempts * (1 + (marginal_impact - 1) * 0.6))
-        improved_success = min(1.0, p_success * (1 + (marginal_impact - 1) * 0.8))
-
-        improved_prob = p_extinction * improved_archives * p_capable * improved_attempts * improved_success
-
-        # Total value
-        total_life_years = restored_years * restored_population * 1e9
-        baseline_value = baseline_prob * total_life_years * value_per_life_year
-        improved_value = improved_prob * total_life_years * value_per_life_year
-        marginal_value = improved_value - baseline_value
-
-        # Display metrics
-        st.markdown("### Without Field Development (Baseline)")
+        st.markdown("### Restoration Probabilities")
         st.metric(
-            "Overall Success Probability",
-            f"{baseline_prob * 100:.6f}%",
-            help="Probability that humanity gets restored"
+            "Baseline (no field)",
+            f"{baseline_prob_ai * 100:.6f}%",
+            help="P(AI extinction AND successful restoration without field)"
         )
         st.metric(
-            "Expected Value",
-            f"${baseline_value:.2e}",
-            help="Baseline expected value"
+            "With Field Development",
+            f"{improved_prob_ai * 100:.6f}%",
+            delta=f"{(improved_prob_ai - baseline_prob_ai) * 100:.6f}%",
+            help="P(AI extinction AND successful restoration with field)"
         )
 
-        st.markdown("### With Field Development")
+        improvement_ai = improved_prob_ai / baseline_prob_ai if baseline_prob_ai > 0 else 0
+        st.metric("Improvement Factor", f"{improvement_ai:.1f}x")
+
+# Pandemic tab
+with tab_pandemic:
+    st.header("🦠 Pandemic Extinction Risk")
+    st.markdown("*Pandemics likely preserve archives better than AI scenarios, but may affect agent emergence timelines.*")
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        st.subheader("Probability Chain")
+        st.markdown("*Sliders use logarithmic scale*")
+
+        (pan_p_archives, pan_p_archives_field, pan_p_capable, pan_p_capable_field,
+         pan_p_attempts, pan_p_attempts_field, pan_p_success, pan_p_success_field) = scenario_probability_inputs("Pandemic extinction", "pandemic")
+
+    with col2:
+        st.subheader("Results")
+
+        baseline_prob_pan = p_pandemic * pan_p_archives * pan_p_capable * pan_p_attempts * pan_p_success
+        improved_prob_pan = p_pandemic * pan_p_archives_field * pan_p_capable_field * pan_p_attempts_field * pan_p_success_field
+
+        st.markdown("### Restoration Probabilities")
         st.metric(
-            "Overall Success Probability",
-            f"{improved_prob * 100:.6f}%",
-            delta=f"{(improved_prob - baseline_prob) * 100:.6f}%",
-            help="Improved probability with field development"
+            "Baseline (no field)",
+            f"{baseline_prob_pan * 100:.6f}%",
+            help="P(pandemic extinction AND successful restoration without field)"
         )
         st.metric(
-            "Expected Value",
-            f"${improved_value:.2e}",
-            delta=f"${marginal_value:.2e}",
-            help="Expected value with field development"
+            "With Field Development",
+            f"{improved_prob_pan * 100:.6f}%",
+            delta=f"{(improved_prob_pan - baseline_prob_pan) * 100:.6f}%"
         )
 
-        st.markdown("### Marginal Impact of Field")
+        improvement_pan = improved_prob_pan / baseline_prob_pan if baseline_prob_pan > 0 else 0
+        st.metric("Improvement Factor", f"{improvement_pan:.1f}x")
+
+# Asteroid tab
+with tab_asteroid:
+    st.header("☄️ Asteroid/Comet Impact Risk")
+    st.markdown("*Large impacts may preserve some archives but cause dramatic environmental changes.*")
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        st.subheader("Probability Chain")
+        st.markdown("*Sliders use logarithmic scale*")
+
+        (ast_p_archives, ast_p_archives_field, ast_p_capable, ast_p_capable_field,
+         ast_p_attempts, ast_p_attempts_field, ast_p_success, ast_p_success_field) = scenario_probability_inputs("Asteroid extinction", "asteroid")
+
+    with col2:
+        st.subheader("Results")
+
+        baseline_prob_ast = p_asteroid * ast_p_archives * ast_p_capable * ast_p_attempts * ast_p_success
+        improved_prob_ast = p_asteroid * ast_p_archives_field * ast_p_capable_field * ast_p_attempts_field * ast_p_success_field
+
+        st.markdown("### Restoration Probabilities")
         st.metric(
-            "Additional Expected Value",
-            f"${marginal_value:.2e}",
-            help="The value of developing the field"
+            "Baseline (no field)",
+            f"{baseline_prob_ast * 100:.6f}%"
         )
-
-        improvement_factor = improved_prob / baseline_prob if baseline_prob > 0 else 0
         st.metric(
-            "Probability Improvement",
-            f"{improvement_factor:.1f}x",
-            help="How much more likely is success with the field?"
+            "With Field Development",
+            f"{improved_prob_ast * 100:.6f}%",
+            delta=f"{(improved_prob_ast - baseline_prob_ast) * 100:.6f}%"
         )
 
-        # Breakdown visualization
-        st.markdown("### Probability Cascade")
+        improvement_ast = improved_prob_ast / baseline_prob_ast if baseline_prob_ast > 0 else 0
+        st.metric("Improvement Factor", f"{improvement_ast:.1f}x")
 
-        probs_baseline = [
-            p_extinction,
-            p_extinction * p_archives,
-            p_extinction * p_archives * p_capable,
-            p_extinction * p_archives * p_capable * p_attempts,
-            baseline_prob
-        ]
+# Nuclear tab
+with tab_nuclear:
+    st.header("☢️ Nuclear War Extinction Risk")
+    st.markdown("*Nuclear winter scenarios may preserve infrastructure but complicate biological restoration.*")
 
-        probs_improved = [
-            p_extinction,
-            p_extinction * improved_archives,
-            p_extinction * improved_archives * p_capable,
-            p_extinction * improved_archives * p_capable * improved_attempts,
-            improved_prob
-        ]
+    col1, col2 = st.columns([1, 1])
 
-        stages = [
-            "Extinction",
-            "Archives Survive",
-            "Capable Agent Exists",
-            "Agent Attempts",
-            "Restoration Succeeds"
-        ]
+    with col1:
+        st.subheader("Probability Chain")
+        st.markdown("*Sliders use logarithmic scale*")
 
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
-            x=stages,
-            y=[p * 100 for p in probs_baseline],
-            name="Baseline",
-            mode='lines+markers',
-            line=dict(color='red', width=2)
-        ))
-        fig.add_trace(go.Scatter(
-            x=stages,
-            y=[p * 100 for p in probs_improved],
-            name="With Field",
-            mode='lines+markers',
-            line=dict(color='green', width=2)
-        ))
-        fig.update_layout(
-            title="Cumulative Probability Through Each Stage",
-            xaxis_title="Stage",
-            yaxis_title="Cumulative Probability (%)",
-            yaxis_type="log",
-            height=400
+        (nuc_p_archives, nuc_p_archives_field, nuc_p_capable, nuc_p_capable_field,
+         nuc_p_attempts, nuc_p_attempts_field, nuc_p_success, nuc_p_success_field) = scenario_probability_inputs("Nuclear extinction", "nuclear")
+
+    with col2:
+        st.subheader("Results")
+
+        baseline_prob_nuc = p_nuclear * nuc_p_archives * nuc_p_capable * nuc_p_attempts * nuc_p_success
+        improved_prob_nuc = p_nuclear * nuc_p_archives_field * nuc_p_capable_field * nuc_p_attempts_field * nuc_p_success_field
+
+        st.markdown("### Restoration Probabilities")
+        st.metric(
+            "Baseline (no field)",
+            f"{baseline_prob_nuc * 100:.6f}%"
         )
-        st.plotly_chart(fig, use_container_width=True)
+        st.metric(
+            "With Field Development",
+            f"{improved_prob_nuc * 100:.6f}%",
+            delta=f"{(improved_prob_nuc - baseline_prob_nuc) * 100:.6f}%"
+        )
 
-        # Value interpretation
-        st.markdown("### What Does This Mean?")
+        improvement_nuc = improved_prob_nuc / baseline_prob_nuc if baseline_prob_nuc > 0 else 0
+        st.metric("Improvement Factor", f"{improvement_nuc:.1f}x")
 
-        if marginal_value < 1e8:
-            category = "Low Priority"
-            color = "red"
-            interpretation = "< $100M: Probably not worth dedicated focus"
-        elif marginal_value < 1e10:
-            category = "Worth Exploring"
-            color = "orange"
-            interpretation = "$100M - $10B: Worth serious investigation"
-        elif marginal_value < 1e12:
-            category = "High Priority"
-            color = "yellow"
-            interpretation = "$10B - $1T: Strong case for field development"
-        else:
-            category = "Astronomical Value"
-            color = "green"
-            interpretation = "> $1T: Among most valuable interventions (if model is correct)"
+# Other risks tab
+with tab_other:
+    st.header("🌍 Other Extinction Risks")
+    st.markdown("*Climate change, supervolcano, gamma-ray burst, unknown unknowns, etc.*")
 
-        st.markdown(f"""
-        <div style='padding: 20px; background-color: {color}; border-radius: 10px; opacity: 0.8;'>
-            <h3 style='margin: 0;'>{category}</h3>
-            <p style='margin: 5px 0 0 0;'>{interpretation}</p>
-        </div>
-        """, unsafe_allow_html=True)
+    col1, col2 = st.columns([1, 1])
 
-with tab2:
-    st.header("Scenario Comparison")
-    st.markdown("Compare different worldviews and assumptions")
+    with col1:
+        st.subheader("Probability Chain")
+        st.markdown("*Sliders use logarithmic scale*")
 
-    # Predefined scenarios
-    scenarios = {
-        "Pessimistic": {
-            "p_extinction": 0.01,
-            "p_archives": 0.20,
-            "p_capable": 0.10,
-            "p_attempts": 0.20,
-            "p_success": 0.20,
-            "years": 10000,
-            "population": 5.0,
-            "marginal": 1.5
-        },
-        "Moderate": {
-            "p_extinction": 0.03,
-            "p_archives": 0.40,
-            "p_capable": 0.30,
-            "p_attempts": 0.35,
-            "p_success": 0.35,
-            "years": 100000,
-            "population": 10.0,
-            "marginal": 2.0
-        },
-        "Optimistic": {
-            "p_extinction": 0.10,
-            "p_archives": 0.60,
-            "p_capable": 0.50,
-            "p_attempts": 0.50,
-            "p_success": 0.60,
-            "years": 1000000,
-            "population": 20.0,
-            "marginal": 3.0
-        },
-        "AI-Dominated Future": {
-            "p_extinction": 0.05,
-            "p_archives": 0.70,
-            "p_capable": 0.80,
-            "p_attempts": 0.60,
-            "p_success": 0.70,
-            "years": 500000,
-            "population": 15.0,
-            "marginal": 2.5
-        }
-    }
+        (oth_p_archives, oth_p_archives_field, oth_p_capable, oth_p_capable_field,
+         oth_p_attempts, oth_p_attempts_field, oth_p_success, oth_p_success_field) = scenario_probability_inputs("Other extinction scenarios", "other")
 
-    results = []
+    with col2:
+        st.subheader("Results")
 
-    for scenario_name, params in scenarios.items():
-        baseline_prob = (params["p_extinction"] * params["p_archives"] *
-                        params["p_capable"] * params["p_attempts"] * params["p_success"])
+        baseline_prob_oth = p_other * oth_p_archives * oth_p_capable * oth_p_attempts * oth_p_success
+        improved_prob_oth = p_other * oth_p_archives_field * oth_p_capable_field * oth_p_attempts_field * oth_p_success_field
 
-        improved_archives = min(1.0, params["p_archives"] * (1 + (params["marginal"] - 1) * 0.5))
-        improved_attempts = min(1.0, params["p_attempts"] * (1 + (params["marginal"] - 1) * 0.6))
-        improved_success = min(1.0, params["p_success"] * (1 + (params["marginal"] - 1) * 0.8))
+        st.markdown("### Restoration Probabilities")
+        st.metric(
+            "Baseline (no field)",
+            f"{baseline_prob_oth * 100:.6f}%"
+        )
+        st.metric(
+            "With Field Development",
+            f"{improved_prob_oth * 100:.6f}%",
+            delta=f"{(improved_prob_oth - baseline_prob_oth) * 100:.6f}%"
+        )
 
-        improved_prob = (params["p_extinction"] * improved_archives *
-                        params["p_capable"] * improved_attempts * improved_success)
+        improvement_oth = improved_prob_oth / baseline_prob_oth if baseline_prob_oth > 0 else 0
+        st.metric("Improvement Factor", f"{improvement_oth:.1f}x")
 
-        total_life_years = params["years"] * params["population"] * 1e9
-        marginal_value = (improved_prob - baseline_prob) * total_life_years * value_per_life_year
+# Calculate cumulative probabilities across all scenarios
+total_baseline = baseline_prob_ai + baseline_prob_pan + baseline_prob_ast + baseline_prob_nuc + baseline_prob_oth
+total_improved = improved_prob_ai + improved_prob_pan + improved_prob_ast + improved_prob_nuc + improved_prob_oth
+total_marginal = total_improved - total_baseline
 
-        results.append({
-            "Scenario": scenario_name,
-            "Baseline Probability": f"{baseline_prob * 100:.6f}%",
-            "Improved Probability": f"{improved_prob * 100:.6f}%",
-            "Marginal Value": f"${marginal_value:.2e}",
-            "Value (numeric)": marginal_value
+# Value calculations using sidebar inputs
+total_life_years = restored_years * restored_population * 1e9
+baseline_value = total_baseline * total_life_years * value_per_life_year
+improved_value = total_improved * total_life_years * value_per_life_year
+marginal_value = improved_value - baseline_value
+
+# Display bottom-line number at the top (visible from all tabs)
+st.markdown("---")
+col_a, col_b, col_c, col_d = st.columns(4)
+with col_a:
+    st.metric("💰 Marginal Expected Value", f"${marginal_value:.2e}",
+              help="Expected value of field development across all scenarios")
+with col_b:
+    st.metric("📊 Total Restoration Prob (Baseline)", f"{total_baseline * 100:.4f}%",
+              help="Cumulative baseline restoration probability")
+with col_c:
+    st.metric("📈 Total Restoration Prob (With Field)", f"{total_improved * 100:.4f}%",
+              help="Cumulative with field development")
+with col_d:
+    overall_improvement = total_improved / total_baseline if total_baseline > 0 else 0
+    st.metric("⚡ Overall Improvement", f"{overall_improvement:.2f}x",
+              help="Field development improvement factor")
+st.markdown("---")
+
+# Comparison tab
+with tab_comparison:
+    st.header("📈 Cross-Scenario Comparison")
+    st.markdown("Compare restoration probabilities and field impact across all extinction scenarios.")
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        st.subheader("Cumulative Expected Restoration")
+
+        st.metric(
+            "Total Baseline Probability",
+            f"{total_baseline * 100:.4f}%",
+            help="Sum of all scenarios' baseline restoration probabilities"
+        )
+
+        st.metric(
+            "Total With Field",
+            f"{total_improved * 100:.4f}%",
+            delta=f"+{total_marginal * 100:.4f}%",
+            help="Sum of all scenarios' improved restoration probabilities"
+        )
+
+        overall_improvement_comp = total_improved / total_baseline if total_baseline > 0 else 0
+        st.metric(
+            "Overall Improvement Factor",
+            f"{overall_improvement_comp:.2f}x",
+            help="How much more likely is restoration with field development?"
+        )
+
+        st.markdown("### Expected Value")
+        st.markdown("*Value parameters are in the sidebar (adjustable from any tab)*")
+
+        st.metric("Baseline Expected Value", f"${baseline_value:.2e}")
+        st.metric("With Field Development", f"${improved_value:.2e}", delta=f"+${marginal_value:.2e}")
+        st.metric("Cumulative Civilization Value", f"${total_life_years * value_per_life_year:.2e}",
+                  help="Total value if restoration succeeds")
+
+    with col2:
+        st.subheader("Scenario Comparison Chart")
+
+        comparison_data = pd.DataFrame({
+            'Scenario': ['AI', 'Pandemic', 'Asteroid', 'Nuclear', 'Other'],
+            'Baseline': [baseline_prob_ai * 100, baseline_prob_pan * 100, baseline_prob_ast * 100,
+                        baseline_prob_nuc * 100, baseline_prob_oth * 100],
+            'With Field': [improved_prob_ai * 100, improved_prob_pan * 100, improved_prob_ast * 100,
+                          improved_prob_nuc * 100, improved_prob_oth * 100]
         })
 
-    df = pd.DataFrame(results)
+        fig_comparison = go.Figure(data=[
+            go.Bar(name='Baseline', x=comparison_data['Scenario'], y=comparison_data['Baseline']),
+            go.Bar(name='With Field', x=comparison_data['Scenario'], y=comparison_data['With Field'])
+        ])
+        fig_comparison.update_layout(
+            title='Restoration Probability by Scenario (%)',
+            barmode='group',
+            yaxis_title='Probability (%)',
+            xaxis_title='Extinction Scenario'
+        )
+        st.plotly_chart(fig_comparison, width='stretch')
 
-    # Display table
-    st.dataframe(df[["Scenario", "Baseline Probability", "Improved Probability", "Marginal Value"]],
-                 use_container_width=True)
-
-    # Bar chart
-    fig = px.bar(
-        df,
-        x="Scenario",
-        y="Value (numeric)",
-        title="Marginal Value Across Scenarios",
-        labels={"Value (numeric)": "Expected Value ($)"},
-        color="Scenario"
-    )
-    fig.update_layout(yaxis_type="log", height=500)
-    st.plotly_chart(fig, use_container_width=True)
-
-    # Key insights
-    st.markdown("### Key Insights")
-    st.markdown("""
-    - **Pessimistic**: Field worth ~$10M-$100M (near-term benefits, narrow scenarios)
-    - **Moderate**: Field worth ~$1B-$10B (some scenarios matter, meaningful marginal impact)
-    - **Optimistic**: Field worth ~$100B-$1T (higher extinction risk, willing to take astronomical value seriously)
-    - **AI-Dominated**: Higher probabilities but depends heavily on AI alignment outcomes
-    """)
-
-with tab3:
-    st.header("Sensitivity Analysis")
-    st.markdown("See which parameters matter most")
-
-    # Choose parameter to vary
-    param_to_vary = st.selectbox(
-        "Select parameter to analyze",
-        [
-            "P(extinction)",
-            "P(archives survive)",
-            "P(capable agent)",
-            "P(attempts restoration)",
-            "P(restoration succeeds)",
-            "Civilization duration",
-            "Population size",
-            "Marginal impact"
-        ]
-    )
-
-    # Use moderate scenario as baseline
-    base = scenarios["Moderate"].copy()
-
-    # Create range for selected parameter
-    param_values = np.linspace(0.01, 0.99, 50)
-    marginal_values = []
-
-    for val in param_values:
-        params = base.copy()
-
-        if param_to_vary == "P(extinction)":
-            params["p_extinction"] = val
-        elif param_to_vary == "P(archives survive)":
-            params["p_archives"] = val
-        elif param_to_vary == "P(capable agent)":
-            params["p_capable"] = val
-        elif param_to_vary == "P(attempts restoration)":
-            params["p_attempts"] = val
-        elif param_to_vary == "P(restoration succeeds)":
-            params["p_success"] = val
-        elif param_to_vary == "Civilization duration":
-            params["years"] = int(val * 1000000)
-        elif param_to_vary == "Population size":
-            params["population"] = val * 50
-        elif param_to_vary == "Marginal impact":
-            params["marginal"] = 1 + val * 4
-
-        baseline_prob = (params["p_extinction"] * params["p_archives"] *
-                        params["p_capable"] * params["p_attempts"] * params["p_success"])
-
-        improved_archives = min(1.0, params["p_archives"] * (1 + (params["marginal"] - 1) * 0.5))
-        improved_attempts = min(1.0, params["p_attempts"] * (1 + (params["marginal"] - 1) * 0.6))
-        improved_success = min(1.0, params["p_success"] * (1 + (params["marginal"] - 1) * 0.8))
-
-        improved_prob = (params["p_extinction"] * improved_archives *
-                        params["p_capable"] * improved_attempts * improved_success)
-
-        total_life_years = params["years"] * params["population"] * 1e9
-        marginal_value = (improved_prob - baseline_prob) * total_life_years * value_per_life_year
-
-        marginal_values.append(marginal_value)
-
-    # Plot
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=param_values * 100,
-        y=marginal_values,
-        mode='lines',
-        line=dict(color='blue', width=3),
-        fill='tozeroy'
-    ))
-
-    if param_to_vary in ["Civilization duration", "Population size", "Marginal impact"]:
-        if param_to_vary == "Civilization duration":
-            xlabel = "Years (% of 1M)"
-        elif param_to_vary == "Population size":
-            xlabel = "Population (% of 50B)"
-        else:
-            xlabel = "Marginal Impact Multiplier (% of 5x)"
-    else:
-        xlabel = f"{param_to_vary} (%)"
-
-    fig.update_layout(
-        title=f"Sensitivity to {param_to_vary}",
-        xaxis_title=xlabel,
-        yaxis_title="Marginal Value ($)",
-        yaxis_type="log",
-        height=500
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    # Multi-parameter tornado chart
-    st.markdown("### Tornado Diagram: Impact of ±50% Changes")
-
-    tornado_data = []
-    base_params = scenarios["Moderate"].copy()
-
-    # Calculate baseline
-    baseline_prob = (base_params["p_extinction"] * base_params["p_archives"] *
-                    base_params["p_capable"] * base_params["p_attempts"] * base_params["p_success"])
-
-    improved_archives = min(1.0, base_params["p_archives"] * (1 + (base_params["marginal"] - 1) * 0.5))
-    improved_attempts = min(1.0, base_params["p_attempts"] * (1 + (base_params["marginal"] - 1) * 0.6))
-    improved_success = min(1.0, base_params["p_success"] * (1 + (base_params["marginal"] - 1) * 0.8))
-
-    improved_prob = (base_params["p_extinction"] * improved_archives *
-                    base_params["p_capable"] * improved_attempts * improved_success)
-
-    total_life_years = base_params["years"] * base_params["population"] * 1e9
-    base_marginal = (improved_prob - baseline_prob) * total_life_years * value_per_life_year
-
-    # Test each parameter
-    for param_name in ["p_extinction", "p_archives", "p_capable", "p_attempts", "p_success", "marginal"]:
-        for direction in [-0.5, 0.5]:
-            params = base_params.copy()
-            params[param_name] = max(0.01, min(0.99, params[param_name] * (1 + direction)))
-
-            baseline_prob_test = (params["p_extinction"] * params["p_archives"] *
-                            params["p_capable"] * params["p_attempts"] * params["p_success"])
-
-            improved_archives_test = min(1.0, params["p_archives"] * (1 + (params["marginal"] - 1) * 0.5))
-            improved_attempts_test = min(1.0, params["p_attempts"] * (1 + (params["marginal"] - 1) * 0.6))
-            improved_success_test = min(1.0, params["p_success"] * (1 + (params["marginal"] - 1) * 0.8))
-
-            improved_prob_test = (params["p_extinction"] * improved_archives_test *
-                            params["p_capable"] * improved_attempts_test * improved_success_test)
-
-            test_marginal = (improved_prob_test - baseline_prob_test) * total_life_years * value_per_life_year
-
-            if direction < 0:
-                tornado_data.append({
-                    "Parameter": param_name.replace("p_", "P(").replace("_", " ").replace("marginal", "Marginal Impact") + (")" if "P(" in param_name else ""),
-                    "Impact": (test_marginal - base_marginal) / base_marginal * 100,
-                    "Direction": "Low (-50%)"
-                })
-            else:
-                tornado_data.append({
-                    "Parameter": param_name.replace("p_", "P(").replace("_", " ").replace("marginal", "Marginal Impact") + (")" if "P(" in param_name else ""),
-                    "Impact": (test_marginal - base_marginal) / base_marginal * 100,
-                    "Direction": "High (+50%)"
-                })
-
-    tornado_df = pd.DataFrame(tornado_data)
-
-    # Calculate range for each parameter
-    ranges = []
-    for param in tornado_df["Parameter"].unique():
-        param_data = tornado_df[tornado_df["Parameter"] == param]
-        low = param_data[param_data["Direction"] == "Low (-50%)"]["Impact"].values[0]
-        high = param_data[param_data["Direction"] == "High (+50%)"]["Impact"].values[0]
-        ranges.append({
-            "Parameter": param,
-            "Low": low,
-            "High": high,
-            "Range": abs(high - low)
+        st.markdown("### Improvement Factors")
+        improvement_data = pd.DataFrame({
+            'Scenario': ['AI', 'Pandemic', 'Asteroid', 'Nuclear', 'Other'],
+            'Improvement': [improvement_ai, improvement_pan, improvement_ast, improvement_nuc, improvement_oth]
         })
 
-    ranges_df = pd.DataFrame(ranges).sort_values("Range", ascending=True)
+        fig_improvement = px.bar(
+            improvement_data,
+            x='Scenario',
+            y='Improvement',
+            title='Field Development Impact (Improvement Factor)',
+            labels={'Improvement': 'Improvement Factor (x)'}
+        )
+        fig_improvement.add_hline(y=1.0, line_dash="dash", line_color="red", annotation_text="No improvement")
+        st.plotly_chart(fig_improvement, width='stretch')
 
-    fig = go.Figure()
-
-    for _, row in ranges_df.iterrows():
-        fig.add_trace(go.Bar(
-            name=row["Parameter"],
-            y=[row["Parameter"]],
-            x=[row["High"] - row["Low"]],
-            base=[row["Low"]],
-            orientation='h',
-            marker=dict(color='steelblue')
-        ))
-
-    fig.update_layout(
-        title="Sensitivity Tornado Diagram (±50% parameter changes)",
-        xaxis_title="% Change in Marginal Value",
-        yaxis_title="Parameter",
-        showlegend=False,
-        height=500
-    )
-
-    st.plotly_chart(fig, use_container_width=True)
-
-with tab4:
-    st.header("About This Framework")
+# About tab
+with tab_about:
+    st.header("ℹ️ About This Tool")
 
     st.markdown("""
-    ## The Expected Value Calculation
+    ### Purpose
+    This calculator helps estimate the expected value of developing the field of resurrection biology / de-extinction planning
+    by modeling different extinction scenarios and their restoration probabilities.
 
-    This calculator implements a Bayesian framework for estimating the value of developing resurrection biology as a field.
+    ### Framework
+    The expected value calculation follows this chain:
 
-    ### The Core Formula
+    1. **P(Extinction)**: Probability of human extinction for each scenario type (AI, pandemic, etc.)
+    2. **P(Archives Survive)**: Probability that biological/informational archives survive the extinction event
+    3. **P(Capable Agent Exists)**: Probability that a future agent capable of restoration emerges
+    4. **P(Restoration Attempt)**: Probability that the capable agent chooses to restore humanity
+    5. **P(Restoration Success)**: Probability that the restoration attempt succeeds
+    6. **Value of Restored Civilization**: Years × Population × Value per life-year
 
-    ```
-    Value = P(extinction)
-          × P(archives survive | extinction)
-          × P(capable restorer exists)
-          × P(restorer chooses to restore)
-          × P(restoration succeeds)
-          × (value of restored humanity)
-          × (marginal impact of field development)
-    ```
+    ### Field Development Impact
+    Each probability has a BASE scenario (without field development) and a WITH FIELD scenario that accounts for:
+    - Better archive preservation and redundancy
+    - Clearer documentation for future agents
+    - Validated restoration protocols
+    - Intent signaling and negotiation frameworks
 
-    ### Key Assumptions
+    ### Logarithmic Sliders
+    All probability sliders use a logarithmic scale to allow precise adjustment of very small probabilities.
 
-    1. **Biological extinction only**: Many x-risks (dystopia, value lock-in) don't involve literal extinction
-
-    2. **Archive survivability**: Depends heavily on extinction cause
-       - Pandemic/nuclear: High survival
-       - Hostile ASI: Low survival
-       - Asteroid: Depends on archive placement
-
-    3. **Capable restorer**: Over geological timescales, something capable probably emerges
-       - But archives degrade even with best storage
-       - Window where both exist might be narrow
-
-    4. **Intent matters**: Negotiation and clear documentation increase restoration probability
-
-    5. **Technical feasibility**: Success depends on comprehensive archived knowledge
-
-    ### What The Field Actually Does
-
-    The field's marginal impact primarily affects:
-    - **Archive quality** (+50% weight): Better preservation, redundancy, placement
-    - **Intent clarity** (+60% weight): Clearer signals that we want restoration
-    - **Technical success** (+80% weight): Documented protocols, comprehensive archives
-
-    ### Major Uncertainties
-
-    1. **Model uncertainty**: Is this framework even correct?
-    2. **AI timelines**: Good AI reduces extinction risk; bad AI may make archives irrelevant
-    3. **Replaceability**: If this is worth trillions, why hasn't it emerged spontaneously?
-    4. **Astronomical value**: Are we justified in taking 10^15+ life-years seriously?
-
-    ### Reasonable Value Estimates
-
-    - **Pessimistic**: $10M-$100M (narrow scenarios, high AI discount)
-    - **Moderate**: $1B-$10B (some scenarios matter, meaningful marginal impact)
-    - **Optimistic**: $100B-$1T (higher P(extinction), willing to take longtermism seriously)
-
-    ### Further Reading
-
-    - Longtermist value calculations: [Global Priorities Institute](https://globalprioritiesinstitute.org/)
-    - X-risk probabilities: [The Precipice by Toby Ord](https://theprecipice.com/)
-    - Information preservation: [Long Now Foundation](https://longnow.org/)
-    - Resurrection biology: [De-extinction feasibility studies](https://reviverestore.org/)
-
-    ### Caveats
-
-    This model is **highly speculative**. It's meant to:
-    - Clarify the structure of the argument
-    - Identify key uncertainties
-    - Guide research priorities
-
-    It's **not** meant to:
-    - Provide a definitive answer
-    - Justify overconfident claims
-    - Substitute for deeper analysis
-
-    Use this as a thinking tool, not an oracle.
+    ### Multi-Scenario Approach
+    Different extinction causes have different implications for restoration:
+    - **AI**: May systematically destroy archives
+    - **Pandemic**: Likely preserves infrastructure
+    - **Asteroid**: Random destruction patterns
+    - **Nuclear**: Partial infrastructure preservation
+    - **Other**: Various climate, geological, or unknown risks
     """)
 
     st.markdown("---")
-    st.markdown("*Built with Streamlit • Open source • Contributions welcome*")
-
-# Sidebar with quick presets
-with st.sidebar:
-    st.header("Quick Presets")
-
-    if st.button("🔴 Pessimistic View"):
-        st.session_state.preset = "pessimistic"
-        st.rerun()
-
-    if st.button("🟡 Moderate View"):
-        st.session_state.preset = "moderate"
-        st.rerun()
-
-    if st.button("🟢 Optimistic View"):
-        st.session_state.preset = "optimistic"
-        st.rerun()
-
-    if st.button("🤖 AI-Dominated Future"):
-        st.session_state.preset = "ai"
-        st.rerun()
-
-    st.markdown("---")
-
-    st.markdown("### Export Results")
-
-    # Create downloadable summary
-    if st.button("📥 Download Summary"):
-        summary = f"""
-        De-Extinction Expected Value Analysis
-        =====================================
-
-        Parameters:
-        - P(extinction): {p_extinction:.1%}
-        - P(archives survive): {p_archives:.1%}
-        - P(capable agent): {p_capable:.1%}
-        - P(attempts restoration): {p_attempts:.1%}
-        - P(restoration succeeds): {p_success:.1%}
-        - Civilization duration: {restored_years:,} years
-        - Population: {restored_population}B
-        - Value per life-year: ${value_per_life_year:,}
-        - Marginal impact: {marginal_impact}x
-
-        Results:
-        - Baseline probability: {baseline_prob:.6%}
-        - Improved probability: {improved_prob:.6%}
-        - Marginal value: ${marginal_value:.2e}
-        - Improvement factor: {improvement_factor:.1f}x
-
-        Generated: {pd.Timestamp.now()}
-        """
-
-        st.download_button(
-            label="Download as .txt",
-            data=summary,
-            file_name="de_extinction_analysis.txt",
-            mime="text/plain"
-        )
+    st.markdown("*Created with Streamlit. For questions or feedback, see the project repository.*")
